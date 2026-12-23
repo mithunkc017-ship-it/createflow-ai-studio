@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@theme{--font-sans:"Instrument Sans",sans-serif;--font-mono:"JetBrains Mono",monospace;
+--color-bg:#131217;--color-side:#0f0e13;--color-card:#1c1b20;--color-bubble:#2a292e;--color-line:#2c2b32;--color-muted:#a29fac;--color-violet:#7c3aed;--color-sky:#1e3a5f}
+html,body,#root{height:100%;margin:0;background:var(--color-bg);color:#e8e6ee}
+button{cursor:pointer}
