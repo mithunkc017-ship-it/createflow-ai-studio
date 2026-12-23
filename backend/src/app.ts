@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto'
 import type { Task } from '../../frontend/src/types.js'
 import { AgentRequestError, type FalClient, type AgentResponseView } from '@fal-ai/client'
 
+import { cors, guard, type Security } from './security.js'
+
 const TYPES = ['image/png', 'image/jpeg', 'image/webp']
 class HttpError extends Error { constructor(public status: number, message: string) { super(message) } }
 const str = (v: unknown, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined
@@ -35,14 +37,20 @@ export function toTask(r: AgentResponseView): Task {
   }
 }
 
-export function createApp(fal: FalClient | null) {
+export function createApp(fal: FalClient | null, security: Security = {}) {
   const app = express()
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } })
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 8, fieldSize: 20_000, parts: 10 } })
   const uploaded = new Map<string, Promise<string>>() // a retry must send the same URL; newest 100 kept
   const opts = { timeoutMs: 60_000 }
   const client = () => { if (!fal) throw new HttpError(503, 'FAL_KEY is not set on the server.'); return fal }
-  app.use(express.json({ limit: '50kb' }))
+  app.disable('x-powered-by')
+  app.set('trust proxy', 1) // Render's proxy supplies the client address
+  app.use((_req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }); next() })
+  app.use(cors(security.allowedOrigin))
   app.get('/api/health', (_req, res) => { client(); res.json({ ok: true }) })
+  app.use('/api', guard(security)) // everything below needs the access code
+  app.use(express.json({ limit: '50kb' }))
+  app.get('/api/auth', (_req, res) => { client(); res.json({ ok: true }) })
 
   app.post('/api/agent/responses', upload.single('file'), async (req, res) => {
     const f = client(), key = need(req.header('Idempotency-Key'), 'Idempotency-Key')
@@ -74,7 +82,7 @@ export function createApp(fal: FalClient | null) {
     const input_request_id = need(inputRequestId, 'inputRequestId')
     let answer: any
     if (decision === 'approve' || decision === 'reject') answer = { kind: 'approval', decision }
-    else if (Array.isArray(answers) && answers.length) answer = { kind: 'answers', answers: answers.map((a: any) => ({ question_id: need(a?.questionId, 'questionId'), selected_option_ids: Array.isArray(a.optionIds) ? a.optionIds.map((o: unknown) => need(o, 'optionId')) : [], ...(str(a.text, 2000) && { text: a.text }) })) }
+    else if (Array.isArray(answers) && answers.length && answers.length <= 20 && answers.every((a: any) => !a?.optionIds || a.optionIds.length <= 20)) answer = { kind: 'answers', answers: answers.map((a: any) => ({ question_id: need(a?.questionId, 'questionId'), selected_option_ids: Array.isArray(a.optionIds) ? a.optionIds.map((o: unknown) => need(o, 'optionId')) : [], ...(str(a.text, 2000) && { text: a.text }) })) }
     else throw new HttpError(400, 'Send answers or a decision.')
     res.json(toTask(await f.agent.responses.answer(String(req.params.id), { input_request_id, answer }, { ...opts, idempotencyKey: need(req.header('Idempotency-Key'), 'Idempotency-Key') })))
   })
@@ -98,7 +106,7 @@ export function createApp(fal: FalClient | null) {
       : status === 404 ? 'That request was not found.' : status === 409 ? 'The request conflicts with an earlier one. Send it as a new message.'
       : status === 400 ? 'The request was not accepted.' : status === 429 ? 'fal is rate limiting requests. Try again shortly.' : 'The agent request failed. Please retry.'
     if (status >= 500) console.error(e.name, status) // no request bodies or keys
-    res.status(status).json({ error: message })
+    res.status(!(e instanceof HttpError) && (status === 401 || status === 403) ? 502 : status).json({ error: message }) // 401 means our access code only
   })
   return app
 }

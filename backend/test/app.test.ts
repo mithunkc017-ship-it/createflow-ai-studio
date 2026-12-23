@@ -64,3 +64,30 @@ test('download streams fal media', async (t) => {
   const r = await fetch(`http://127.0.0.1:${(app.address() as any).port}/api/download?url=${encodeURIComponent('https://v3.fal.media/x.png')}`)
   assert.equal(await r.text(), 'bytes'); assert.match(r.headers.get('content-disposition')!, /x\.png/); app.close()
 })
+
+const CODE = 'test-access-code-123456', ORIGIN = 'https://app.example.com'
+async function secured(options: object, run: (base: string) => Promise<void>) {
+  const s = createApp({ agent: { responses: { create: async () => snapshot, retrieve: async () => snapshot } } } as any, { accessCode: CODE, allowedOrigin: ORIGIN, ...options }).listen(0)
+  try { await run(`http://127.0.0.1:${(s.address() as any).port}/api`) } finally { s.close() }
+}
+const auth = { 'X-Access-Code': CODE }
+const create = (base: string) => fetch(`${base}/agent/responses`, { ...form({ prompt: 'x', mode: 'Image' }), headers: { ...auth, 'Idempotency-Key': 'k' } })
+test('access code is required, then wrong guesses lock out', () => secured({}, async base => {
+  assert.equal((await fetch(`${base}/agent/responses/r1`)).status, 401)
+  assert.equal((await fetch(`${base}/download?url=https://v3.fal.media/x`)).status, 401)
+  assert.equal((await fetch(`${base}/agent/responses/r1`, { headers: auth })).status, 200)
+  for (let i = 0; i < 8; i++) await fetch(`${base}/auth`)
+  assert.equal((await fetch(`${base}/auth`, { headers: auth })).status, 429)
+}))
+test('CORS allows only the configured origin', () => secured({}, async base => {
+  const ok = await fetch(`${base}/auth`, { method: 'OPTIONS', headers: { Origin: ORIGIN } })
+  assert.deepEqual([ok.status, ok.headers.get('access-control-allow-origin')], [204, ORIGIN])
+  const bad = await fetch(`${base}/auth`, { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } })
+  assert.deepEqual([bad.status, bad.headers.get('access-control-allow-origin')], [403, null])
+}))
+test('per-minute generation limit', () => secured({ paidPerMinute: 1 }, async base => {
+  assert.equal((await create(base)).status, 200); assert.equal((await create(base)).status, 429)
+}))
+test('daily generation cap', () => secured({ dailyLimit: 1 }, async base => {
+  assert.equal((await create(base)).status, 200); assert.equal((await create(base)).status, 429)
+}))

@@ -5,7 +5,7 @@ import Samples, { SAMPLES } from './Samples'
 import Chat from './Chat'
 import { useConversations } from './store'
 import { API_URL, MAX_UPLOAD, UPLOAD_TYPES } from './services/config'
-import { api } from './services/api'
+import { api, getCode, setCode } from './services/api'
 import type { Attachment, Mode } from './types'
 
 const cards = [[Clapperboard, 'Create a cinematic poster', 'Dramatic 2:3 sci-fi key art with rain-slicked brutalist architecture and moody lighting.'], [Camera, 'Generate a product advertisement', 'Studio-lit obsidian fragrance bottle on wet volcanic stone with crisp specular highlights.'], [Video, 'Turn a photo into a video', 'Upload a still frame and animate a slow, stabilized 5-second camera push-in.'], [Mountain, 'Create a futuristic environment', 'Wide-angle twilight skyline with soft atmospheric haze and architectural depth.']] as const
@@ -65,7 +65,7 @@ export default function App() {
         </>}
         {screen === 'settings' && <div className="space-y-3 text-xs">
           <div className="rounded-xl border border-line bg-card p-3"><b>Default mode</b><div className="mt-2 flex gap-2">{(['Image', 'Video'] as const).map(m => <Btn key={m} primary={mode === m} onClick={() => { setMode(m); try { localStorage.setItem('createflow.mode', m) } catch { setNotice('Could not save the setting.') } }}>{m}</Btn>)}</div></div>
-          <div className="rounded-xl border border-line bg-card p-3"><b>Backend</b><p className="my-2 text-muted">{API_URL}. The fal key is set on the server, never here.</p><Btn onClick={() => api('/health').then(() => setNotice('Backend is reachable.'), e => setNotice(e.message))}>Test connection</Btn></div>
+          <div className="rounded-xl border border-line bg-card p-3"><b>Backend</b><p className="my-2 text-muted">{API_URL}. The fal key is set on the server, never here.</p><input type="password" aria-label="Access code" placeholder="Access code" defaultValue={getCode()} onChange={e => setCode(e.target.value)} className="mb-2 block w-full rounded-lg border border-line bg-side px-3 py-2 outline-none" /><Btn onClick={() => api('/auth').then(() => setNotice('Backend is reachable.'), e => setNotice(e.message))}>Test connection</Btn></div>
           <div className="rounded-xl border border-line bg-card p-3"><b>History</b><div className="mt-2 flex gap-2">{confirm ? <><Btn primary onClick={() => { store.clear(); setConfirm(false) }}>Delete all</Btn><Btn onClick={() => setConfirm(false)}>Keep</Btn></> : <Btn disabled={!store.items.length} onClick={() => setConfirm(true)}>Clear history</Btn>}</div></div></div>}
       </div></section>
       {notice && <p role="status" className="px-4 pb-2 text-center text-xs text-blue-300">{notice}</p>}

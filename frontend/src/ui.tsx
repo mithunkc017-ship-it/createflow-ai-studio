@@ -1,6 +1,6 @@
-import { API_URL } from './services/config'
+import { download } from './services/api'
 import type { Attachment, Conversation, Mode } from './types'
-import { ReactNode } from 'react'
+import { ReactNode, useState } from 'react'
 import { Plus, Compass, History, Settings, PanelLeft, SlidersHorizontal, Share, Trash2, Paperclip, Image, Video, ArrowUp, Square, X, Sparkles, Download, RotateCw, Pencil, Gem } from 'lucide-react'
 
 export const go = (s: string) => { location.hash = s }
@@ -49,13 +49,14 @@ export const User = ({ children }: { children: ReactNode }) => <div className="m
 export const Agent = ({ children }: { children: ReactNode }) => <div className="flex flex-col gap-2 md:flex-row md:gap-3"><span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-violet/25 text-violet"><Sparkles size={13} /></span><div className="min-w-0 flex-1 space-y-3 text-xs leading-relaxed">{children}</div></div>
 
 export function Result({ src, prompt, meta, video, onRegenerate, onEdit }: { src: string; prompt: string; meta: string; video?: boolean; onRegenerate?: () => void; onEdit?: () => void }) {
+  const [failed, setFailed] = useState(false)
   const sample = !src.startsWith('http'), url = sample ? `/demo/${src}.jpg` : src
   return <div className="overflow-hidden rounded-xl border border-line bg-card">
     <div className="relative">{video && !sample ? <video src={url} controls className="w-full" /> : <img src={url} alt={prompt} className="w-full" />}
       {video && sample && <div className="absolute inset-x-2 bottom-2 font-mono text-[11px]"><div className="h-1 rounded bg-bubble"><div className="h-1 w-2/5 rounded bg-blue-300" /></div><div className="mt-2">▶  00:02 / 00:05</div></div>}</div>
     <div className="p-3"><div className="text-[11px] text-muted">Prompt used</div><p className="text-[11px] text-muted">{prompt}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2"><span className="mr-auto font-mono text-[10px] text-muted">{meta}</span>
-        <a href={sample ? url : `${API_URL}/download?url=${encodeURIComponent(url)}`} download target="_blank" rel="noreferrer"><Btn><Download size={12} />{video ? 'Download preview' : 'Download'}</Btn></a>
+        {sample ? <a href={url} download><Btn><Download size={12} />{video ? 'Download preview' : 'Download'}</Btn></a> : <Btn onClick={() => { setFailed(false); download(url).catch(() => setFailed(true)) }}><Download size={12} />{failed ? 'Retry download' : 'Download'}</Btn>}
         <Btn primary={video} onClick={onRegenerate} disabled={!onRegenerate}><RotateCw size={12} />Regenerate</Btn>{!video && <Btn primary onClick={onEdit} disabled={!onEdit}><Pencil size={12} />Continue editing</Btn>}</div></div>
   </div>
 }
